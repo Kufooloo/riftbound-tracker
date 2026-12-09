@@ -8,7 +8,7 @@ import py7zr
 import respx
 
 from rbt import catalog, prices
-from rbt.collectors import bluesky, youtube
+from rbt.collectors import bluesky, topdeck, youtube
 from tests.test_parsers import CARD
 
 CAT = 89
@@ -138,3 +138,29 @@ def test_youtube_collect(conn, http):
 
 def test_youtube_skips_without_key(conn, http):
     assert youtube.collect(conn, http, None, ["riftbound"]) == 0
+
+
+def test_topdeck_collect_stores_decks_without_player_names(conn, http):
+    tournament = {
+        "TID": "abc", "tournamentName": "Local Nexus Night", "startDate": 1765238400,
+        "format": "Constructed",
+        "standings": [
+            {"decklist": "Legend:\n1 Jinx, Loose Cannon\nMain:\n3 Annie, Fiery\n", "wins": 4, "losses": 0,
+             "draws": 0, "leader": "Jinx"},
+            {"decklist": None, "wins": 0, "losses": 4},        # no list: skipped
+            {"deckObj": {"Mainboard": {"Annie, Fiery": {"count": 2}}}, "wins": 2, "losses": 2},
+        ],
+    }
+    with respx.mock:
+        route = respx.post("https://topdeck.gg/api/v2/tournaments").mock(
+            return_value=httpx.Response(200, json=[tournament]))
+        assert topdeck.collect(conn, http, "key", ["Constructed"]) == 2
+        assert topdeck.collect(conn, http, "key", ["Constructed"]) == 0
+        sent = json.loads(route.calls[0].request.content)
+        assert sent["game"] == "Riftbound" and "name" not in sent["columns"]
+        assert route.calls[0].request.headers["Authorization"] == "key"
+    rows = conn.execute("SELECT placement, legend, cards, players_count FROM deck_result ORDER BY placement").fetchall()
+    assert [r[0] for r in rows] == [1, 3]
+    assert rows[0][1] == "Jinx" and rows[0][3] == 3
+    assert {"count": 3, "name": "Annie, Fiery", "section": "Main"} in rows[0][2]
+    assert rows[1][2] == [{"count": 2, "name": "Annie, Fiery", "section": "Mainboard"}]

@@ -176,3 +176,13 @@ BEGIN
             chunk_time_interval => INTERVAL '90 days', if_not_exists => TRUE, migrate_data => TRUE);
     END IF;
 END $$;
+
+-- Added for the TopDeck.gg decklist collector. Player names are not stored.
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS tournament_id TEXT;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS format TEXT;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS players_count INTEGER;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS wins INTEGER;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS losses INTEGER;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS draws INTEGER;
+ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS decklist_raw TEXT;
+CREATE INDEX IF NOT EXISTS deck_result_date_idx ON deck_result (event_date DESC);

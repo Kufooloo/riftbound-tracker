@@ -34,12 +34,13 @@ def run_forever(settings: Settings) -> None:
         ("prices", IntervalTrigger(hours=2)),
         ("bluesky", IntervalTrigger(minutes=30)),
         ("youtube", IntervalTrigger(hours=3)),
+        ("decks", IntervalTrigger(hours=6)),
     ]
     for name, trigger in jobs:
         sched.add_job(_safe, trigger, args=[name, settings], id=name, max_instances=1,
                       coalesce=True, misfire_grace_time=600)
     # Run everything once at start-up so a fresh install fills quickly.
-    for name in ("catalog", "prices", "bluesky", "youtube"):
+    for name in ("catalog", "prices", "bluesky", "youtube", "decks"):
         _safe(name, settings)
     log.info("scheduler started")
     sched.start()

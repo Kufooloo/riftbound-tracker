@@ -60,3 +60,9 @@ def test_youtube_video_post():
          "statistics": {"viewCount": "1000", "likeCount": "50", "commentCount": "7"}}
     post = youtube.video_post(v, "riftbound")
     assert post.views == 1000 and post.likes == 50 and post.author_id == "UC1"
+
+
+def test_parse_decklist_text_sections_and_urls():
+    from rbt.collectors.topdeck import parse_decklist_text
+    assert parse_decklist_text("https://example.com/deck") == []
+    assert parse_decklist_text("Runes:\n6x Fury Rune\n") == [{"count": 6, "name": "Fury Rune", "section": "Runes"}]

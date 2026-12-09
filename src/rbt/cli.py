@@ -8,7 +8,7 @@ import logging
 import sys
 
 from . import catalog, db, prices
-from .collectors import bluesky, youtube
+from .collectors import bluesky, topdeck, youtube
 from .config import Settings, load
 from .http import Http
 
@@ -35,6 +35,8 @@ def run_job(name: str, settings: Settings | None = None, **kwargs) -> int:
         if name == "youtube":
             return youtube.collect(conn, http, settings.youtube_api_key, settings.youtube_queries,
                                    settings.youtube_comment_days)
+        if name == "decks":
+            return topdeck.collect(conn, http, settings.topdeck_api_key, settings.topdeck_formats)
         raise ValueError(f"unknown job {name}")
     finally:
         http.close()
@@ -49,11 +51,11 @@ def cmd_status(settings: Settings) -> None:
             SELECT (SELECT count(*) FROM entity), (SELECT count(*) FROM tcg_product),
                    (SELECT count(*) FROM price_snapshot), (SELECT min(ts) FROM price_snapshot),
                    (SELECT max(ts) FROM price_snapshot), (SELECT count(*) FROM post),
-                   (SELECT count(*) FROM mention)
+                   (SELECT count(*) FROM mention), (SELECT count(*) FROM deck_result)
             """
         ).fetchone()
         labels = ["entities", "tcg products", "price rows", "first price day", "last price day",
-                  "posts", "mentions"]
+                  "posts", "mentions", "decklists"]
         for label, value in zip(labels, counts):
             print(f"{label:>16}: {value}")
         print("\nlatest runs:")
@@ -83,7 +85,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--end", type=dt.date.fromisoformat, help="YYYY-MM-DD, default yesterday")
     sub.add_parser("bluesky", help="collect Bluesky posts")
     sub.add_parser("youtube", help="collect YouTube videos and comments")
-    sub.add_parser("run-once", help="run catalog, prices, Bluesky and YouTube once")
+    sub.add_parser("decks", help="collect tournament decklists from TopDeck.gg")
+    sub.add_parser("run-once", help="run every collector once")
     sub.add_parser("schedule", help="run all collectors on their schedule (container default)")
     sub.add_parser("status", help="show row counts and the latest run of each collector")
     args = parser.parse_args(argv)
@@ -98,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         db.apply_schema(conn)
         conn.close()
         print("database ready")
-    elif args.cmd in ("catalog", "bluesky", "youtube"):
+    elif args.cmd in ("catalog", "bluesky", "youtube", "decks"):
         print(f"{args.cmd}: {run_job(args.cmd, settings)} items")
     elif args.cmd == "prices":
         print(f"prices: {run_job('prices', settings, force=args.force)} rows")
@@ -112,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             conn.close()
     elif args.cmd == "run-once":
         failed = False
-        for job in ("catalog", "prices", "bluesky", "youtube"):
+        for job in ("catalog", "prices", "bluesky", "youtube", "decks"):
             try:
                 print(f"{job}: {run_job(job, settings)}")
             except Exception:  # keep going so one broken source doesn't block the rest

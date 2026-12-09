@@ -41,6 +41,10 @@ class Settings:
     youtube_comment_days: int = field(
         default_factory=lambda: int(os.environ.get("YOUTUBE_COMMENT_DAYS", "3"))
     )
+    topdeck_api_key: str | None = field(default_factory=lambda: os.environ.get("TOPDECK_API_KEY") or None)
+    topdeck_formats: list[str] = field(
+        default_factory=lambda: _list("TOPDECK_FORMATS", "Constructed")
+    )
     timezone: str = field(default_factory=lambda: os.environ.get("TZ", "UTC"))
 
 

@@ -11,6 +11,7 @@ What runs today:
 | `prices` | TCGplayer prices via [TCGCSV](https://tcgcsv.com) (only when TCGCSV has updated) | checks every 2 h |
 | `bluesky` | Bluesky `searchPosts` for each query in `BLUESKY_QUERIES` | every 30 min |
 | `youtube` | YouTube Data API: new videos, stats, top comments | every 3 h |
+| `decks` | Tournament standings and decklists from [TopDeck.gg](https://topdeck.gg) | every 6 h |
 
 Every post is stored raw, and any card or legend names it contains are saved as candidate
 mentions (`mention.method = 'alias'`). Phase 2 confirms them with an LLM and adds sentiment.
@@ -47,6 +48,10 @@ This downloads one archive per day with a pause between each, so expect it to ta
 - **YouTube:** in [Google Cloud Console](https://console.cloud.google.com/), create a project, enable
   "YouTube Data API v3", then create an API key. Free quota is 10,000 units a day; this app uses
   far less.
+- **TopDeck.gg:** create a free key at [topdeck.gg/developers](https://topdeck.gg/developers) and set
+  `TOPDECK_API_KEY`. TopDeck's [developer terms](https://topdeck.gg/developer-terms) require a visible
+  credit and link to TopDeck.gg wherever the data is shown (the phase 2 dashboard will include it),
+  and forbid selling the data. Player names are not stored.
 - **Bluesky:** works without an account. An app password (Bluesky Settings, Privacy and security,
   App passwords) helps when the public search endpoint is busy.
 
@@ -59,7 +64,8 @@ rbt prices      sync today's prices (--force to ignore the last-updated check)
 rbt backfill    --start YYYY-MM-DD [--end YYYY-MM-DD]
 rbt bluesky     collect Bluesky posts
 rbt youtube     collect YouTube videos and comments
-rbt run-once    run catalog, prices, Bluesky and YouTube once
+rbt decks       collect tournament decklists from TopDeck.gg
+rbt run-once    run every collector once
 rbt schedule    run everything on a schedule (the container default)
 rbt status      row counts and the latest run of each job
 ```
@@ -83,7 +89,6 @@ Integration tests need an empty Postgres database and mock all HTTP calls.
 
 ## Not done yet
 
-- Tournament decklists: no public API was found, so this waits until a source and its terms are confirmed.
 - X and Reddit: skipped by decision (X costs money, Reddit's public API is closing).
 - Phase 2: LLM tagging and sentiment, nightly signals, Streamlit dashboard, Discord alerts.
 
@@ -91,4 +96,5 @@ Integration tests need an empty Postgres database and mock all HTTP calls.
 
 - TCGCSV is a free hobby mirror run by one person. This app follows its rules: one sync a day,
   only after `last-updated.txt` changes, a custom User-Agent, pauses between requests.
+- Tournament data from [TopDeck.gg](https://topdeck.gg).
 - Riftbound is not affiliated with this project. Card data comes from the community Riftcodex API.
