@@ -20,23 +20,47 @@ from .common import Post, load_alias_index, parse_time, save_posts, upsert_autho
 log = logging.getLogger(__name__)
 
 PUBLIC = "https://public.api.bsky.app/xrpc"
+APPVIEW = "https://api.bsky.app/xrpc"
+NEEDS_LOGIN = (
+    "Bluesky refused unauthenticated search (HTTP 403). Create an app password in Bluesky "
+    "(Settings > Privacy and security > App passwords) and set BLUESKY_HANDLE and "
+    "BLUESKY_APP_PASSWORD in .env, then restart the collector."
+)
 PDS = "https://bsky.social/xrpc"
 MAX_PAGES = 10          # up to 1,000 posts per query per run
 PROFILE_BATCH = 25      # getProfiles limit
 FIRST_RUN_LOOKBACK = dt.timedelta(days=7)
 
 
+class BlueskyAuthRequired(RuntimeError):
+    pass
+
+
 class Bluesky:
     def __init__(self, http: Http, handle: str | None = None, app_password: str | None = None) -> None:
         self.http = http
         self.base = PUBLIC
+        self.fallbacks = [APPVIEW]   # tried in turn if the public host refuses unauthenticated search
         self.headers: dict[str, str] = {}
         if handle and app_password:
+            self.fallbacks = []
             session = http.request("POST", f"{PDS}/com.atproto.server.createSession",
                                    json={"identifier": handle, "password": app_password})
             session.raise_for_status()
             self.headers = {"Authorization": f"Bearer {session.json()['accessJwt']}"}
             self.base = PDS
+
+    def _get(self, method: str, params) -> dict:
+        while True:
+            resp = self.http.request("GET", f"{self.base}/{method}", params=params, headers=self.headers)
+            if resp.status_code in (401, 403) and not self.headers:
+                if self.fallbacks:
+                    log.warning("Bluesky %s refused by %s, trying %s", method, self.base, self.fallbacks[0])
+                    self.base = self.fallbacks.pop(0)
+                    continue
+                raise BlueskyAuthRequired(NEEDS_LOGIN)
+            resp.raise_for_status()
+            return resp.json()
 
     def search(self, query: str, since: dt.datetime) -> Iterator[dict]:
         cursor = None
@@ -45,8 +69,7 @@ class Bluesky:
                       "since": since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
             if cursor:
                 params["cursor"] = cursor
-            data = self.http.get_json(f"{self.base}/app.bsky.feed.searchPosts",
-                                      params=params, headers=self.headers)
+            data = self._get("app.bsky.feed.searchPosts", params)
             yield from data.get("posts") or []
             cursor = data.get("cursor")
             if not cursor or not data.get("posts"):
@@ -55,9 +78,8 @@ class Bluesky:
     def profiles(self, dids: list[str]) -> list[dict]:
         out: list[dict] = []
         for i in range(0, len(dids), PROFILE_BATCH):
-            data = self.http.get_json(f"{self.base}/app.bsky.actor.getProfiles",
-                                      params=[("actors", d) for d in dids[i:i + PROFILE_BATCH]],
-                                      headers=self.headers)
+            data = self._get("app.bsky.actor.getProfiles",
+                             [("actors", d) for d in dids[i:i + PROFILE_BATCH]])
             out.extend(data.get("profiles") or [])
         return out
 

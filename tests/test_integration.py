@@ -164,3 +164,28 @@ def test_topdeck_collect_stores_decks_without_player_names(conn, http):
     assert rows[0][1] == "Jinx" and rows[0][3] == 3
     assert {"count": 3, "name": "Annie, Fiery", "section": "Main"} in rows[0][2]
     assert rows[1][2] == [{"count": 2, "name": "Annie, Fiery", "section": "Mainboard"}]
+
+
+def test_bluesky_falls_back_then_asks_for_login(conn, http):
+    with respx.mock:
+        respx.get("https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts").mock(return_value=httpx.Response(403))
+        alt = respx.get("https://api.bsky.app/xrpc/app.bsky.feed.searchPosts").mock(return_value=httpx.Response(403))
+        try:
+            bluesky.collect(conn, http, ["riftbound"])
+        except bluesky.BlueskyAuthRequired as exc:
+            assert "BLUESKY_APP_PASSWORD" in str(exc)
+        else:
+            raise AssertionError("expected BlueskyAuthRequired")
+        assert alt.called
+    assert "BLUESKY_APP_PASSWORD" in conn.execute("SELECT error FROM collector_run").fetchone()[0]
+
+
+def test_bluesky_uses_app_password_session(conn, http):
+    _seed_catalog(conn, http)
+    with respx.mock:
+        respx.post("https://bsky.social/xrpc/com.atproto.server.createSession").mock(
+            return_value=httpx.Response(200, json={"accessJwt": "jwt"}))
+        search = respx.get("https://bsky.social/xrpc/app.bsky.feed.searchPosts").mock(
+            return_value=httpx.Response(200, json={"posts": []}))
+        assert bluesky.collect(conn, http, ["riftbound"], "me.bsky.social", "app-pass") == 0
+        assert search.calls[0].request.headers["Authorization"] == "Bearer jwt"

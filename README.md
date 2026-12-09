@@ -52,7 +52,7 @@ This downloads one archive per day with a pause between each, so expect it to ta
   `TOPDECK_API_KEY`. TopDeck's [developer terms](https://topdeck.gg/developer-terms) require a visible
   credit and link to TopDeck.gg wherever the data is shown (the phase 2 dashboard will include it),
   and forbid selling the data. Player names are not stored.
-- **Bluesky:** works without an account. An app password (Bluesky Settings, Privacy and security,
+- **Bluesky:** search often refuses anonymous requests (HTTP 403), so set an app password (Bluesky Settings, Privacy and security,
   App passwords) helps when the public search endpoint is busy.
 
 ## Commands
