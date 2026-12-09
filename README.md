@@ -53,7 +53,7 @@ This downloads one archive per day with a pause between each, so expect it to ta
   credit and link to TopDeck.gg wherever the data is shown (the phase 2 dashboard will include it),
   and forbid selling the data. Player names are not stored.
 - **Bluesky:** search often refuses anonymous requests (HTTP 403), so set an app password (Bluesky Settings, Privacy and security,
-  App passwords) helps when the public search endpoint is busy.
+  App passwords) and set `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`.
 
 ## Commands
 
