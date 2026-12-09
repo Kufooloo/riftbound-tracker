@@ -152,7 +152,8 @@ def read_archive(path: Path, day: dt.date, category_id: int) -> list[dict]:
 
 
 def backfill(conn: psycopg.Connection, http: Http, category_id: int, start: dt.date,
-             end: dt.date | None = None, pause: float = 2.0) -> int:
+             end: dt.date | None = None, pause: float = 15.0, throttle_wait: int = 660,
+             max_throttles: int = 3, sleep=time.sleep) -> int:
     """Load daily price archives from start to end (default yesterday), once per missing day."""
     end = end or (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1))
     have = {r[0] for r in conn.execute(
@@ -160,6 +161,7 @@ def backfill(conn: psycopg.Connection, http: Http, category_id: int, start: dt.d
         (SOURCE, start, end),
     )}
     total = 0
+    throttled = 0
     day = start
     with tempfile.TemporaryDirectory() as tmp:
         while day <= end:
@@ -167,7 +169,17 @@ def backfill(conn: psycopg.Connection, http: Http, category_id: int, start: dt.d
                 day += dt.timedelta(days=1)
                 continue
             dest = Path(tmp) / f"{day}.7z"
-            resp = http.request("GET", ARCHIVE_URL.format(date=day.isoformat()))
+            resp = http.request("GET", ARCHIVE_URL.format(date=day.isoformat()), retries=0)
+            if resp.status_code == 429:
+                # TCGCSV throttles an IP for about 10 minutes; wait it out rather than hammering it.
+                throttled += 1
+                if throttled > max_throttles:
+                    raise RuntimeError(f"TCGCSV kept throttling at {day}; re-run backfill later to resume")
+                log.warning("TCGCSV throttled us at %s; waiting %d minutes (resumes automatically)",
+                            day, throttle_wait // 60)
+                sleep(throttle_wait)
+                continue
+            throttled = 0
             if resp.status_code == 404:
                 log.info("no archive for %s", day)
             else:
@@ -179,5 +191,5 @@ def backfill(conn: psycopg.Connection, http: Http, category_id: int, start: dt.d
                 dest.unlink()
                 log.info("backfilled %s: %d rows", day, len(rows))
             day += dt.timedelta(days=1)
-            time.sleep(pause)
+            sleep(pause)
     return total

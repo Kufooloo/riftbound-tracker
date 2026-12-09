@@ -41,7 +41,8 @@ history once (each day's archive is downloaded only once and skipped on re-runs)
 docker compose exec collector rbt backfill --start 2025-07-01
 ```
 
-This downloads one archive per day with a pause between each, so expect it to take a while.
+It downloads one archive per day, 15 seconds apart, and waits 11 minutes if TCGCSV says to slow down.
+A year of history takes a few hours. If it stops, run the same command again: finished days are skipped.
 
 ### Optional keys
 

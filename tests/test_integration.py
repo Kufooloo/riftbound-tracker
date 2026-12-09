@@ -86,8 +86,8 @@ def test_backfill_reads_archive(conn, http, tmp_path):
         respx.get(prices.ARCHIVE_URL.format(date="2026-01-05")).mock(
             return_value=httpx.Response(200, content=archive.read_bytes()))
         respx.get(prices.ARCHIVE_URL.format(date="2026-01-06")).mock(return_value=httpx.Response(404))
-        assert prices.backfill(conn, http, CAT, day, dt.date(2026, 1, 6), pause=0) == 1
-        assert prices.backfill(conn, http, CAT, day, day, pause=0) == 0  # already loaded, not re-downloaded
+        assert prices.backfill(conn, http, CAT, day, dt.date(2026, 1, 6), sleep=lambda s: None) == 1
+        assert prices.backfill(conn, http, CAT, day, day, sleep=lambda s: None) == 0  # already loaded, not re-downloaded
     assert conn.execute("SELECT product_id, market FROM price_snapshot").fetchall() == [(652771, 3)]
 
 
@@ -189,3 +189,24 @@ def test_bluesky_uses_app_password_session(conn, http):
             return_value=httpx.Response(200, json={"posts": []}))
         assert bluesky.collect(conn, http, ["riftbound"], "me.bsky.social", "app-pass") == 0
         assert search.calls[0].request.headers["Authorization"] == "Bearer jwt"
+
+
+def test_backfill_waits_out_throttling(conn, http):
+    waits = []
+    with respx.mock:
+        respx.get(prices.ARCHIVE_URL.format(date="2026-01-05")).mock(
+            side_effect=[httpx.Response(429), httpx.Response(404)])
+        assert prices.backfill(conn, http, CAT, dt.date(2026, 1, 5), dt.date(2026, 1, 5),
+                               sleep=waits.append) == 0
+    assert waits == [660, 15.0]
+
+
+def test_backfill_gives_up_after_repeated_throttling(conn, http):
+    with respx.mock:
+        respx.get(prices.ARCHIVE_URL.format(date="2026-01-05")).mock(return_value=httpx.Response(429))
+        try:
+            prices.backfill(conn, http, CAT, dt.date(2026, 1, 5), dt.date(2026, 1, 5), sleep=lambda s: None)
+        except RuntimeError as exc:
+            assert "re-run backfill" in str(exc)
+        else:
+            raise AssertionError("expected RuntimeError")
