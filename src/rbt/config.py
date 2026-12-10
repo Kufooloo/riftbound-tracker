@@ -45,6 +45,18 @@ class Settings:
     topdeck_formats: list[str] = field(
         default_factory=lambda: _list("TOPDECK_FORMATS", "Constructed")
     )
+    anthropic_api_key: str | None = field(default_factory=lambda: os.environ.get("ANTHROPIC_API_KEY") or None)
+    llm_model: str = field(default_factory=lambda: os.environ.get("LLM_MODEL", "claude-haiku-5-5"))
+    llm_batch_size: int = field(default_factory=lambda: int(os.environ.get("LLM_BATCH_SIZE", "25")))
+    llm_max_posts_per_run: int = field(default_factory=lambda: int(os.environ.get("LLM_MAX_POSTS_PER_RUN", "300")))
+    llm_daily_post_limit: int = field(default_factory=lambda: int(os.environ.get("LLM_DAILY_POST_LIMIT", "3000")))
+    discord_webhook_url: str | None = field(default_factory=lambda: os.environ.get("DISCORD_WEBHOOK_URL") or None)
+    dashboard_url: str | None = field(default_factory=lambda: os.environ.get("DASHBOARD_URL") or None)
+    alert_buzz_z: float = field(default_factory=lambda: float(os.environ.get("ALERT_BUZZ_Z", "2.5")))
+    alert_new_tech_decks: int = field(default_factory=lambda: int(os.environ.get("ALERT_NEW_TECH_DECKS", "3")))
+    alert_sell_pct: float = field(default_factory=lambda: float(os.environ.get("ALERT_SELL_PCT", "0.30")))
+    alert_cooldown_days: int = field(default_factory=lambda: int(os.environ.get("ALERT_COOLDOWN_DAYS", "3")))
+    alert_min_price: float = field(default_factory=lambda: float(os.environ.get("ALERT_MIN_PRICE", "1.0")))
     timezone: str = field(default_factory=lambda: os.environ.get("TZ", "UTC"))
 
 

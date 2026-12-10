@@ -12,9 +12,12 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "APScheduler>=3.10,<4",
     "py7zr>=0.22",
+    "anthropic>=2.19,<3",
+    "pandas>=2.2",
 ]
 
 [project.optional-dependencies]
+dashboard = ["streamlit>=1.40"]
 dev = ["pytest>=8", "respx>=0.21"]
 
 [project.scripts]

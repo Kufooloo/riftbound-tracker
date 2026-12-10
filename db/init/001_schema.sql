@@ -186,3 +186,50 @@ ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS losses INTEGER;
 ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS draws INTEGER;
 ALTER TABLE deck_result ADD COLUMN IF NOT EXISTS decklist_raw TEXT;
 CREATE INDEX IF NOT EXISTS deck_result_date_idx ON deck_result (event_date DESC);
+
+-- Phase 2: signals, alerts, LLM usage, and human labels.
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS weighted_mentions REAL;
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS deck_count_7d INTEGER;
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS deck_count_prev_7d INTEGER;
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS market_price NUMERIC(12,2);
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS price_change_3d REAL;
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS price_low_30d NUMERIC(12,2);
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS price_high_30d NUMERIC(12,2);
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS sentiment_7d REAL;
+ALTER TABLE signal_daily ADD COLUMN IF NOT EXISTS mentions_7d INTEGER;
+
+-- Token usage per tagging call, so real cost can be measured.
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id             BIGSERIAL PRIMARY KEY,
+    at             TIMESTAMPTZ NOT NULL DEFAULT now(),
+    purpose        TEXT NOT NULL,          -- 'tagging', 'alert_note'
+    model          TEXT NOT NULL,
+    posts          INTEGER NOT NULL DEFAULT 0,
+    input_tokens   INTEGER NOT NULL DEFAULT 0,
+    output_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS llm_usage_at_idx ON llm_usage (at DESC);
+
+-- Alerts that were sent, so the same alert isn't repeated every run.
+CREATE TABLE IF NOT EXISTS alert_log (
+    id         BIGSERIAL PRIMARY KEY,
+    rule       TEXT NOT NULL,
+    entity_id  BIGINT REFERENCES entity(id) ON DELETE CASCADE,
+    date       DATE NOT NULL,
+    message    TEXT NOT NULL,
+    note       TEXT,
+    sent       BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS alert_log_rule_idx ON alert_log (rule, entity_id, date DESC);
+
+-- Your own labels from the dashboard review queue, used to measure tagging accuracy.
+CREATE TABLE IF NOT EXISTS human_label (
+    post_id     BIGINT NOT NULL REFERENCES post(id) ON DELETE CASCADE,
+    entity_id   BIGINT NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
+    relevant    BOOLEAN NOT NULL,
+    stance      TEXT,
+    labeled_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (post_id, entity_id)
+);

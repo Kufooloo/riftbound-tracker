@@ -1,4 +1,4 @@
-# Riftbound tracker, phase 1: database + collectors.
+# Riftbound tracker: database, collectors (+ tagging, signals, alerts), dashboard.
 # On Unraid: copy .env.example to .env, set DATA_DIR and passwords, then `docker compose up -d --build`.
 
 services:
@@ -31,3 +31,17 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-rbt}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-rbt}
     command: ["rbt", "schedule"]
+
+  dashboard:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rbt}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-rbt}
+    command: ["streamlit", "run", "/app/src/rbt/dashboard/app.py", "--server.port=8501",
+              "--server.address=0.0.0.0", "--browser.gatherUsageStats=false"]
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"

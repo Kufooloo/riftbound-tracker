@@ -35,12 +35,16 @@ def run_forever(settings: Settings) -> None:
         ("bluesky", IntervalTrigger(minutes=30)),
         ("youtube", IntervalTrigger(hours=3)),
         ("decks", IntervalTrigger(hours=6)),
+        ("tag", IntervalTrigger(minutes=30)),
+        # Signals then alerts, every 3 hours (alerts dedupe, so reruns don't repeat messages).
+        ("signals", CronTrigger(hour="*/3", minute=40)),
+        ("alerts", CronTrigger(hour="*/3", minute=50)),
     ]
     for name, trigger in jobs:
         sched.add_job(_safe, trigger, args=[name, settings], id=name, max_instances=1,
                       coalesce=True, misfire_grace_time=600)
     # Run everything once at start-up so a fresh install fills quickly.
-    for name in ("catalog", "prices", "bluesky", "youtube", "decks"):
+    for name in ("catalog", "prices", "bluesky", "youtube", "decks", "tag", "signals"):
         _safe(name, settings)
     log.info("scheduler started")
     sched.start()
