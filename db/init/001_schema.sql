@@ -233,3 +233,7 @@ CREATE TABLE IF NOT EXISTS human_label (
     labeled_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (post_id, entity_id)
 );
+
+-- Language detection and English translation, filled by the tagger.
+ALTER TABLE post ADD COLUMN IF NOT EXISTS lang_detected TEXT;   -- ISO 639-1, e.g. 'en', 'fr', 'ja'
+ALTER TABLE post ADD COLUMN IF NOT EXISTS text_en TEXT;         -- English translation; NULL when already English

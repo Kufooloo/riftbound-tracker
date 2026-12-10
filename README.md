@@ -32,7 +32,8 @@ score (-1 to +1), reason and a reach weight from likes, reposts, views and follo
    `DISCORD_WEBHOOK_URL`. Check it with `rbt test-discord`.
 3. **Dashboard.** Opens at `http://<server>:8501`. Set `DASHBOARD_URL` to that address so alerts link
    to the card page. Views: Movers, Card, Legends, Review (label posts to measure tagging accuracy,
-   add aliases) and Alerts and health.
+   add aliases; non-English posts show Claude's English translation, or toggle "English posts only") and
+   Alerts and health.
 4. Rebuild: pull the latest code, then **Compose Up** (or `docker compose up -d --build`).
 
 ### Alert rules
@@ -101,7 +102,8 @@ rbt backfill    --start YYYY-MM-DD [--end YYYY-MM-DD]
 rbt bluesky     collect Bluesky posts
 rbt youtube     collect YouTube videos and comments
 rbt decks       collect tournament decklists from TopDeck.gg
-rbt tag         tag untagged posts with Claude
+rbt tag         tag untagged posts with Claude (also detects language and translates)
+rbt translate   translate posts tagged before translation existed (--days 30)
 rbt signals     rebuild daily signals
 rbt alerts      check alert rules and send new alerts
 rbt test-discord  send a test message to the Discord webhook

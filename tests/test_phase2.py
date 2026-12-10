@@ -49,7 +49,7 @@ def test_reach_weight_is_capped():
 def test_parse_result_drops_unknown_ids_and_clamps():
     p = tagger.PostForTagging(7, "bluesky", "x", {11: "Jinx"})
     text = json.dumps({"posts": [
-        {"post_id": 7, "relevant": True, "mentions": [
+        {"post_id": 7, "relevant": True, "language": "en", "english_text": "", "mentions": [
             {"entity_id": 11, "stance": "bullish", "score": 3.0, "reason": "meta_strength"},
             {"entity_id": 999, "stance": "bearish", "score": -0.5, "reason": "other"},   # not a candidate
             {"entity_id": 50, "stance": "neutral", "score": 0, "reason": "new_tech"}]},  # a legend: allowed
@@ -57,7 +57,8 @@ def test_parse_result_drops_unknown_ids_and_clamps():
     out = tagger.parse_result(text, [p], legends={50})
     assert out == {7: {"relevant": True, "mentions": [
         {"entity_id": 11, "stance": "bullish", "score": 1.0, "reason": "meta_strength"},
-        {"entity_id": 50, "stance": "neutral", "score": 0.0, "reason": "new_tech"}]}}
+        {"entity_id": 50, "stance": "neutral", "score": 0.0, "reason": "new_tech"}],
+        "language": "en", "english_text": None}}
 
 
 def test_tagger_run_writes_llm_mentions_and_usage(conn, http):
@@ -71,9 +72,10 @@ def test_tagger_run_writes_llm_mentions_and_usage(conn, http):
         assert {s["post_id"] for s in sent} == {pid, other}
         assert any(c["entity_id"] == jinx for s in sent for c in s["candidates"])
         return {"posts": [
-            {"post_id": pid, "relevant": True, "mentions": [
+            {"post_id": pid, "relevant": True, "language": "en", "english_text": "", "mentions": [
                 {"entity_id": jinx, "stance": "bullish", "score": 0.8, "reason": "price_talk"}]},
-            {"post_id": other, "relevant": True, "mentions": []}]}
+            {"post_id": other, "relevant": True, "language": "fr", "english_text": "Riftbound party tonight",
+             "mentions": []}]}
 
     fake = FakeMessages(reply)
     assert tagger.run(conn, fake, "claude-haiku-5-5") == 2
@@ -82,9 +84,11 @@ def test_tagger_run_writes_llm_mentions_and_usage(conn, http):
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert "Jinx, Loose Cannon" in call["system"][1]["text"]        # legend list, cached block
     row = conn.execute("SELECT stance, score, weight, model_version FROM mention WHERE method = 'llm'").fetchone()
-    assert row[0] == "bullish" and abs(row[1] - 0.8) < 1e-6 and row[2] > 1 and row[3] == "claude-haiku-5-5:v1"
+    assert row[0] == "bullish" and abs(row[1] - 0.8) < 1e-6 and row[2] > 1 and row[3] == "claude-haiku-5-5:v2"
     assert conn.execute("SELECT count(*) FROM post WHERE tagged_at IS NULL").fetchone()[0] == 0
     assert conn.execute("SELECT posts, input_tokens FROM llm_usage").fetchone() == (2, 1000)
+    langs = dict(conn.execute("SELECT external_id, lang_detected || ':' || coalesce(text_en, '') FROM post"))
+    assert langs == {"p1": "en:", "p2": "fr:Riftbound party tonight"}
     assert tagger.run(conn, fake, "claude-haiku-5-5") == 0       # nothing left
     assert len(fake.calls) == 1
 
@@ -161,3 +165,17 @@ def test_collector_down_alert(conn):
     conn.commit()
     found = alerts.collector_alerts(conn)
     assert len(found) == 1 and "bluesky" in found[0].message and "HTTP 403" in found[0].message
+
+
+def test_translate_backlog(conn, http):
+    _seed_catalog(conn, http)
+    jinx = _entity(conn, "Jinx, Loose Cannon")
+    pid = _add_post(conn, "j1", "Riftbound: Jinx est incroyable")
+    conn.execute("UPDATE post SET tagged_at = now()")
+    conn.execute("INSERT INTO mention (post_id, entity_id, method, stance, score) VALUES (%s, %s, 'llm', 'bullish', 0.9)",
+                 (pid, jinx))
+    conn.commit()
+    fake = FakeMessages({"posts": [{"post_id": pid, "language": "fr", "english_text": "Riftbound: Jinx is incredible"}]})
+    assert tagger.translate_backlog(conn, fake, "m") == 1
+    assert conn.execute("SELECT lang_detected, text_en FROM post").fetchone() == ("fr", "Riftbound: Jinx is incredible")
+    assert tagger.translate_backlog(conn, fake, "m") == 0

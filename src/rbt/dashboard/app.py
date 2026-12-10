@@ -128,7 +128,8 @@ def card_page() -> None:
     st.subheader("Top posts, last 14 days")
     posts = query("""
         SELECT p.created_at, p.source, m.stance, round(m.score::numeric, 2) AS score, m.reason,
-               round(m.weight::numeric, 1) AS weight, left(coalesce(p.title || ': ', '') || p.text, 280) AS text, p.url
+               round(m.weight::numeric, 1) AS weight, p.lang_detected AS lang,
+               left(coalesce(p.text_en, coalesce(p.title || ': ', '') || p.text), 280) AS text, p.url
         FROM mention m JOIN post p ON p.id = m.post_id
         WHERE m.entity_id = %s AND m.method = 'llm' AND p.created_at > now() - interval '14 days'
         ORDER BY m.weight DESC NULLS LAST LIMIT 30
@@ -175,21 +176,30 @@ def review() -> None:
         c[1].metric("Tag is right (precision)", f"{acc.precision.iloc[0]:.0%}")
         c[2].metric("Tag and stance right", f"{acc.stance_acc.iloc[0]:.0%}")
 
+    english_only = st.toggle("English posts only", value=False,
+                             help="Off: non-English posts are shown with Claude's English translation.")
     todo = query("""
-        SELECT p.id, p.source, coalesce(p.title || ': ', '') || p.text AS text, p.url,
-               e.id AS entity_id, e.name, m.stance, m.score, m.reason
+        SELECT p.id, p.source, coalesce(p.title || ': ', '') || p.text AS text, p.text_en, p.lang_detected,
+               p.url, e.id AS entity_id, e.name, m.stance, m.score, m.reason
         FROM mention m JOIN post p ON p.id = m.post_id JOIN entity e ON e.id = m.entity_id
         WHERE m.method = 'llm' AND NOT EXISTS (
             SELECT 1 FROM human_label h WHERE h.post_id = m.post_id AND h.entity_id = m.entity_id)
+          AND (NOT %s OR coalesce(p.lang_detected, 'en') = 'en')
         ORDER BY md5(p.id::text) LIMIT 10
-    """)
+    """, (english_only,))
     if todo.empty:
         st.success("Nothing left to review.")
         return
     for _, r in todo.iterrows():
         with st.container(border=True):
-            st.markdown(f"**{r['name']}** tagged **{r.stance}** ({r.score:+.2f}, {r.reason}) · {r.source}")
-            st.write(r.text[:800])
+            lang = r.lang_detected or "?"
+            st.markdown(f"**{r['name']}** tagged **{r.stance}** ({r.score:+.2f}, {r.reason}) · {r.source} · {lang}")
+            if r.text_en:
+                st.write(r.text_en[:800])
+                with st.expander(f"Original ({lang})"):
+                    st.write(r.text[:800])
+            else:
+                st.write(r.text[:800])
             if r.url:
                 st.markdown(f"[open post]({r.url})")
             key = f"{r.id}-{r.entity_id}"

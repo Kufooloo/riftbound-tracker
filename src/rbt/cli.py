@@ -108,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("youtube", help="collect YouTube videos and comments")
     sub.add_parser("decks", help="collect tournament decklists from TopDeck.gg")
     sub.add_parser("tag", help="tag untagged posts with the LLM (entities + sentiment)")
+    t = sub.add_parser("translate", help="detect language and translate already-tagged posts")
+    t.add_argument("--days", type=int, default=30, help="how far back to go (default 30)")
     sub.add_parser("signals", help="rebuild daily signals for the last 60 days")
     sub.add_parser("alerts", help="evaluate alert rules and send new alerts to Discord")
     sub.add_parser("test-discord", help="send a test message to the Discord webhook")
@@ -147,6 +149,17 @@ def main(argv: list[str] | None = None) -> int:
                 log.exception("%s failed", job)
                 failed = True
         return 1 if failed else 0
+    elif args.cmd == "translate":
+        if not settings.anthropic_api_key:
+            print("ANTHROPIC_API_KEY is not set")
+            return 1
+        conn = db.connect(settings.database_url)
+        try:
+            n = tagger.translate_backlog(conn, tagger.anthropic_messages(settings.anthropic_api_key),
+                                         settings.llm_model, days=args.days)
+        finally:
+            conn.close()
+        print(f"translate: {n} posts")
     elif args.cmd == "test-discord":
         if not settings.discord_webhook_url:
             print("DISCORD_WEBHOOK_URL is not set")

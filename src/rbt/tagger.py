@@ -19,7 +19,7 @@ from .db import tracked_run
 
 log = logging.getLogger(__name__)
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 REASONS = ["meta_strength", "price_talk", "new_tech", "ban_or_errata", "supply_or_pull_rate",
            "art_or_collectibility", "other"]
 STANCES = ["bullish", "bearish", "neutral"]
@@ -43,6 +43,10 @@ For each tagged entity give:
 - reason: the main reason for the view, one of: meta_strength, price_talk, new_tech,
   ban_or_errata, supply_or_pull_rate, art_or_collectibility, other.
 
+Also give each post's language as an ISO 639-1 code ("en", "fr", "ja", ...). If the post is not
+in English, put a faithful English translation of the whole post in "english_text", keeping card
+names as written; for English posts leave "english_text" empty.
+
 Return one entry per post id you were given, in any order."""
 
 OUTPUT_SCHEMA = {
@@ -55,6 +59,8 @@ OUTPUT_SCHEMA = {
                 "properties": {
                     "post_id": {"type": "integer"},
                     "relevant": {"type": "boolean"},
+                    "language": {"type": "string"},
+                    "english_text": {"type": "string"},
                     "mentions": {
                         "type": "array",
                         "items": {
@@ -70,7 +76,7 @@ OUTPUT_SCHEMA = {
                         },
                     },
                 },
-                "required": ["post_id", "relevant", "mentions"],
+                "required": ["post_id", "relevant", "language", "english_text", "mentions"],
                 "additionalProperties": False,
             },
         }
@@ -181,7 +187,10 @@ def parse_result(text: str, posts: list[PostForTagging], legends: set[int]) -> d
             score = max(-1.0, min(1.0, float(m.get("score", 0))))
             reason = m.get("reason") if m.get("reason") in REASONS else "other"
             mentions.append({"entity_id": eid, "stance": m["stance"], "score": score, "reason": reason})
-        out[post.id] = {"relevant": bool(item.get("relevant")), "mentions": mentions}
+        lang = (item.get("language") or "").strip().lower()[:8] or None
+        english = (item.get("english_text") or "").strip()
+        out[post.id] = {"relevant": bool(item.get("relevant")), "mentions": mentions, "language": lang,
+                        "english_text": english if english and lang != "en" else None}
     return out
 
 
@@ -251,10 +260,61 @@ def run(conn: psycopg.Connection, client: MessagesClient, model: str, batch_size
                         """,
                         (p.id, m["entity_id"], version, m["stance"], m["score"], m["reason"], weight),
                     )
-                conn.execute("UPDATE post SET tagged_at = now() WHERE id = %s", (p.id,))
+                conn.execute("UPDATE post SET tagged_at = now(), lang_detected = %s, text_en = %s WHERE id = %s",
+                             (res.get("language"), res.get("english_text"), p.id))
                 counter.add()
             conn.commit()
     return counter.items
+
+
+TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {"posts": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"post_id": {"type": "integer"}, "language": {"type": "string"},
+                       "english_text": {"type": "string"}},
+        "required": ["post_id", "language", "english_text"], "additionalProperties": False}}},
+    "required": ["posts"], "additionalProperties": False,
+}
+
+
+def translate_backlog(conn: psycopg.Connection, client: MessagesClient, model: str, days: int = 30,
+                      batch_size: int = 25, limit: int = 2000) -> int:
+    """Detect language and translate tagged posts from before translation existed."""
+    rows = conn.execute(
+        """
+        SELECT p.id, coalesce(p.title || E'\n', '') || p.text FROM post p
+        WHERE p.tagged_at IS NOT NULL AND p.lang_detected IS NULL AND p.created_at > now() - %s * interval '1 day'
+          AND EXISTS (SELECT 1 FROM mention m WHERE m.post_id = p.id AND m.method = 'llm')
+        ORDER BY p.created_at DESC LIMIT %s
+        """, (days, limit)).fetchall()
+    done = 0
+    for i in range(0, len(rows), batch_size):
+        batch = rows[i:i + batch_size]
+        response = client.create(
+            model=model, max_tokens=8000,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": TRANSLATE_SCHEMA}},
+            system="For each post give its language as an ISO 639-1 code. If it is not English, give a faithful "
+                   "English translation of the whole post, keeping card names as written; otherwise leave "
+                   "english_text empty.",
+            messages=[{"role": "user", "content": json.dumps(
+                [{"post_id": pid, "text": text[:MAX_TEXT_CHARS]} for pid, text in batch], ensure_ascii=False)}],
+        )
+        record_usage(conn, "translate", model, len(batch), response.usage)
+        if response.stop_reason != "end_turn":
+            raise RuntimeError(f"translation stopped early ({response.stop_reason}); lower the batch size")
+        text = next(b.text for b in response.content if b.type == "text")
+        ids = {pid for pid, _ in batch}
+        for item in json.loads(text).get("posts", []):
+            if item.get("post_id") not in ids:
+                continue
+            lang = (item.get("language") or "").strip().lower()[:8] or None
+            english = (item.get("english_text") or "").strip() or None
+            conn.execute("UPDATE post SET lang_detected = %s, text_en = %s WHERE id = %s",
+                         (lang, english if lang != "en" else None, item["post_id"]))
+            done += 1
+        conn.commit()
+    return done
 
 
 def anthropic_messages(api_key: str | None) -> MessagesClient:
